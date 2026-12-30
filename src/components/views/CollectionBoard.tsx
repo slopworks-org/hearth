@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Fisher Slopworks Co
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check } from "lucide-react";
 import { formatShortRuDate } from "../../dateUtils";
 import {
@@ -55,6 +55,8 @@ interface CollectionBoardProps {
   onRunAction: (key: string, action: ScriptAction) => Promise<void>;
 }
 
+const HEARTH_ITEM_DRAG_MIME = "application/x-hearth-item-id";
+
 function resolveGroupPatchValue(
   field: FieldDefinition,
   group: ViewGroup,
@@ -106,6 +108,11 @@ export function CollectionBoard({
 }: CollectionBoardProps) {
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
   const [dragOverGroupKey, setDragOverGroupKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraggingItemId(null);
+    setDragOverGroupKey(null);
+  }, [collection.id]);
 
   const cardFields = useMemo(() => {
     if (!effectiveGroupField) return visibleFields;
@@ -175,19 +182,33 @@ export function CollectionBoard({
     );
   }
 
+  const getValidDraggedItem = (
+    dataTransfer: DataTransfer,
+  ): CollectionItem | null => {
+    if (draggingItemId === null) return null;
+    const item = itemById.get(draggingItemId);
+    if (!item || item.collection_id !== collection.id) return null;
+    const types = Array.from(dataTransfer.types);
+    if (types.length > 0 && !types.includes(HEARTH_ITEM_DRAG_MIME)) {
+      return null;
+    }
+    const transferredId = dataTransfer.getData(HEARTH_ITEM_DRAG_MIME);
+    if (transferredId && transferredId !== String(draggingItemId)) {
+      return null;
+    }
+    return item;
+  };
+
   const handleDropOnGroup = (
     event: React.DragEvent<HTMLElement>,
     group: ViewGroup,
   ) => {
+    const item = getValidDraggedItem(event.dataTransfer);
+    if (!item) return;
+
     event.preventDefault();
     setDragOverGroupKey(null);
-    const rawId = event.dataTransfer.getData("text/plain");
-    const parsedId = rawId ? Number(rawId) : draggingItemId;
     setDraggingItemId(null);
-
-    if (parsedId === null || !Number.isFinite(parsedId)) return;
-    const item = itemById.get(parsedId);
-    if (!item) return;
 
     if (itemMatchesGroupValue(item, effectiveGroupField, group)) return;
     const nextValue = resolveGroupPatchValue(effectiveGroupField, group);
@@ -204,6 +225,7 @@ export function CollectionBoard({
             key={group.key}
             aria-label={group.title}
             onDragOver={(e) => {
+              if (!getValidDraggedItem(e.dataTransfer)) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = "move";
               if (dragOverGroupKey !== group.key) {
@@ -218,8 +240,10 @@ export function CollectionBoard({
               }
             }}
             onDrop={(e) => handleDropOnGroup(e, group)}
-            className={`w-[272px] shrink-0 rounded-lg border bg-[var(--bg-subtle)] p-2.5 transition-colors duration-150 ${
-              isDragOver ? "border-[var(--ink)]" : "border-[var(--border)]"
+            className={`w-[272px] shrink-0 rounded-lg border p-2.5 transition-colors duration-150 ${
+              isDragOver
+                ? "border-[var(--ink)] bg-[var(--bg-hover)]"
+                : "border-[var(--border)] bg-[var(--bg-subtle)]"
             }`}
           >
             <header className="flex items-center justify-between gap-2 px-1 pb-2.5">
@@ -281,14 +305,17 @@ export function CollectionBoard({
                       draggable
                       onDragStart={(e) => {
                         e.dataTransfer.effectAllowed = "move";
-                        e.dataTransfer.setData("text/plain", String(item.id));
+                        e.dataTransfer.setData(
+                          HEARTH_ITEM_DRAG_MIME,
+                          String(item.id),
+                        );
                         setDraggingItemId(item.id);
                       }}
                       onDragEnd={() => {
                         setDraggingItemId(null);
                         setDragOverGroupKey(null);
                       }}
-                      className={`relative space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 transition-colors duration-150 hover:border-[var(--border-strong)] ${
+                      className={`relative space-y-2 rounded-md border border-[var(--border)] bg-[var(--active-card-bg)] p-3 shadow-[var(--active-card-shadow)] transition-colors duration-150 hover:border-[var(--border-strong)] ${
                         isDragging ? "opacity-50" : ""
                       }`}
                     >
@@ -321,7 +348,7 @@ export function CollectionBoard({
                         <button
                           type="button"
                           onClick={() => onOpenItem(item)}
-                          className={`min-w-0 flex-1 text-left text-[13.5px] font-medium leading-snug after:absolute after:inset-0 after:content-[''] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                          className={`min-w-0 flex-1 break-words text-left text-[13.5px] font-medium leading-snug after:absolute after:inset-0 after:content-[''] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 ${
                             isChecked
                               ? "text-[var(--ink-muted)] line-through"
                               : "text-[var(--ink)]"

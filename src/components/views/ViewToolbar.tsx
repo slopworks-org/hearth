@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Fisher Slopworks Co
 
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -36,8 +44,8 @@ import {
 import {
   btnGhostCompact,
   btnSecondaryCompact,
-  inputClass,
-  selectClass,
+  inputCompactClass,
+  selectCompactClass,
 } from "../ui";
 import { useDismissPopover } from "./viewHelpers";
 
@@ -56,6 +64,17 @@ interface ViewToolbarProps {
 }
 
 type PopoverKind = "filter" | "group" | "sort" | "fields" | null;
+type PopoverKey = Exclude<PopoverKind, null>;
+
+const POPOVER_WIDTH_PX: Record<PopoverKey, number> = {
+  filter: 460,
+  group: 224,
+  sort: 256,
+  fields: 240,
+};
+
+const SM_BREAKPOINT_PX = 640;
+const VIEWPORT_EDGE_PADDING_PX = 8;
 
 const LAYOUT_ITEMS: Array<{
   value: ViewLayout;
@@ -74,7 +93,7 @@ function createFilterId(): string {
 function controlButtonClass(active: boolean): string {
   return `inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 ${
     active
-      ? "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--ink)]"
+      ? "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--ink)] hover:bg-[var(--bg-hover)]"
       : "border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
   }`;
 }
@@ -93,17 +112,145 @@ export function ViewToolbar({
   effectiveBoardGroupField,
 }: ViewToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const triggerRefs = useRef<Record<PopoverKey, HTMLButtonElement | null>>({
+    filter: null,
+    group: null,
+    sort: null,
+    fields: null,
+  });
+  const activeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const attentionCheckboxId = useId();
   const [openPopover, setOpenPopover] = useState<PopoverKind>(null);
+  const [popoverStyle, setPopoverStyle] = useState<CSSProperties | undefined>(
+    undefined,
+  );
 
   const closePopover = useCallback(() => {
     setOpenPopover(null);
   }, []);
 
-  useDismissPopover(toolbarRef, openPopover !== null, closePopover);
+  useLayoutEffect(() => {
+    activeTriggerRef.current = openPopover
+      ? triggerRefs.current[openPopover]
+      : null;
+  }, [openPopover]);
 
-  const togglePopover = (kind: Exclude<PopoverKind, null>) => {
-    setOpenPopover((prev) => (prev === kind ? null : kind));
+  useDismissPopover(
+    popoverRef,
+    activeTriggerRef,
+    openPopover !== null,
+    closePopover,
+  );
+
+  useLayoutEffect(() => {
+    if (!openPopover) {
+      setPopoverStyle(undefined);
+      return;
+    }
+
+    const updatePosition = () => {
+      if (window.innerWidth < SM_BREAKPOINT_PX) {
+        setPopoverStyle(undefined);
+        return;
+      }
+
+      const toolbarEl = toolbarRef.current;
+      const triggerEl = triggerRefs.current[openPopover];
+      const popoverEl = popoverRef.current;
+      if (!toolbarEl || !triggerEl) return;
+
+      const toolbarRect = toolbarEl.getBoundingClientRect();
+      const triggerRect = triggerEl.getBoundingClientRect();
+
+      const minLeft = Math.max(toolbarRect.left, VIEWPORT_EDGE_PADDING_PX);
+      const maxRight = Math.min(
+        toolbarRect.right,
+        window.innerWidth - VIEWPORT_EDGE_PADDING_PX,
+      );
+      const availableWidth = Math.max(0, Math.floor(maxRight - minLeft));
+      const desiredWidth = POPOVER_WIDTH_PX[openPopover];
+      const measuredWidth = popoverEl?.offsetWidth || desiredWidth;
+      const clampedMeasured =
+        availableWidth > 0
+          ? Math.min(measuredWidth, availableWidth)
+          : measuredWidth;
+      const popoverWidth =
+        availableWidth > 0
+          ? Math.min(Math.max(clampedMeasured, desiredWidth), availableWidth)
+          : measuredWidth;
+
+      let desiredLeft: number;
+      const rightAlignedLeft = triggerRect.right - popoverWidth;
+      const leftAlignedLeft = triggerRect.left;
+
+      if (rightAlignedLeft >= minLeft && triggerRect.right <= maxRight) {
+        desiredLeft = rightAlignedLeft;
+      } else if (
+        leftAlignedLeft >= minLeft &&
+        leftAlignedLeft + popoverWidth <= maxRight
+      ) {
+        desiredLeft = leftAlignedLeft;
+      } else {
+        const clampedMaxLeft = Math.max(minLeft, maxRight - popoverWidth);
+        desiredLeft = Math.min(
+          Math.max(leftAlignedLeft, minLeft),
+          clampedMaxLeft,
+        );
+      }
+
+      const offsetParent =
+        popoverEl?.offsetParent instanceof HTMLElement
+          ? popoverEl.offsetParent
+          : triggerEl.parentElement;
+      const parentLeft = offsetParent
+        ? offsetParent.getBoundingClientRect().left
+        : triggerRect.left;
+      const nextLeft = Math.round(desiredLeft - parentLeft);
+      const nextMaxWidth = availableWidth > 0 ? availableWidth : undefined;
+
+      setPopoverStyle((prev) =>
+        prev?.left === nextLeft &&
+        prev?.right === "auto" &&
+        prev?.maxWidth === nextMaxWidth
+          ? prev
+          : {
+              left: nextLeft,
+              right: "auto",
+              ...(nextMaxWidth !== undefined ? { maxWidth: nextMaxWidth } : {}),
+            },
+      );
+    };
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" && toolbarRef.current
+        ? new ResizeObserver(updatePosition)
+        : null;
+    if (resizeObserver && toolbarRef.current) {
+      resizeObserver.observe(toolbarRef.current);
+    }
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      resizeObserver?.disconnect();
+    };
+  }, [
+    openPopover,
+    config,
+    layout,
+    hasAttentionItems,
+    effectiveBoardGroupField,
+    search,
+  ]);
+
+  const togglePopover = (kind: PopoverKey) => {
+    if (openPopover === kind) {
+      setOpenPopover(null);
+      return;
+    }
+    activeTriggerRef.current = triggerRefs.current[kind];
+    setOpenPopover(kind);
   };
 
   const fieldByKey = useMemo(() => {
@@ -258,7 +405,7 @@ export function ViewToolbar({
               value: e.target.value,
             }))
           }
-          className={`${selectClass} h-8 min-w-0 flex-1`}
+          className={`${selectCompactClass} min-w-0 flex-1`}
         >
           <option value="">Любое</option>
           {fieldDef.options.map((opt) => (
@@ -288,7 +435,7 @@ export function ViewToolbar({
                 value: e.target.value ? Number(e.target.value) : "",
               }))
             }
-            className={`${selectClass} h-8 min-w-0 flex-1`}
+            className={`${selectCompactClass} min-w-0 flex-1`}
           >
             <option value="">Любое</option>
             {targetItems.map((entry) => (
@@ -313,7 +460,7 @@ export function ViewToolbar({
               value: e.target.value,
             }))
           }
-          className={`${inputClass} h-8 min-w-0 flex-1`}
+          className={`${inputCompactClass} min-w-0 flex-1`}
         />
       );
     }
@@ -332,7 +479,7 @@ export function ViewToolbar({
               value: e.target.value,
             }))
           }
-          className={`${inputClass} h-8 min-w-0 flex-1 tabular-nums`}
+          className={`${inputCompactClass} min-w-0 flex-1 tabular-nums`}
         />
       );
     }
@@ -349,7 +496,7 @@ export function ViewToolbar({
             value: e.target.value,
           }))
         }
-        className={`${inputClass} h-8 min-w-0 flex-1`}
+        className={`${inputCompactClass} min-w-0 flex-1`}
       />
     );
   };
@@ -357,9 +504,9 @@ export function ViewToolbar({
   return (
     <div
       ref={toolbarRef}
-      className="relative flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
+      className="relative flex flex-wrap items-center justify-between gap-2"
     >
-      <div className="relative min-w-0 flex-1 lg:max-w-xs">
+      <div className="relative min-w-[200px] flex-1 basis-[200px] sm:max-w-xs">
         <Search
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
           aria-hidden="true"
@@ -370,7 +517,7 @@ export function ViewToolbar({
           placeholder="Поиск по названию"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          className={`${inputClass} h-8 pl-9 ${search ? "pr-8" : ""}`}
+          className={`${inputCompactClass} w-full pl-9 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none ${search ? "pr-8" : ""}`}
         />
         {search && (
           <button
@@ -399,9 +546,9 @@ export function ViewToolbar({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onLayoutChange(item.value)}
-                className={`inline-flex h-full items-center gap-1.5 rounded-[4px] px-2 text-xs font-medium whitespace-nowrap transition-colors duration-150 ${
+                className={`inline-flex h-full items-center gap-1.5 rounded-[4px] px-2 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
                   active
-                    ? "bg-[var(--bg)] text-[var(--ink)]"
+                    ? "bg-[var(--active-card-bg)] text-[var(--ink)] shadow-[var(--active-card-shadow)]"
                     : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
                 }`}
               >
@@ -415,6 +562,9 @@ export function ViewToolbar({
         {/* Filter popover */}
         <div className="sm:relative">
           <button
+            ref={(el) => {
+              triggerRefs.current.filter = el;
+            }}
             type="button"
             aria-expanded={openPopover === "filter"}
             onClick={() => togglePopover("filter")}
@@ -430,7 +580,11 @@ export function ViewToolbar({
           </button>
 
           {openPopover === "filter" && (
-            <div className="absolute left-0 right-0 top-full z-30 mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--dialog-shadow)] sm:left-auto sm:right-0 sm:mt-1.5 sm:w-[460px]">
+            <div
+              ref={popoverRef}
+              style={popoverStyle}
+              className="absolute left-0 right-0 top-full z-30 mt-2 max-w-[calc(100vw-1rem)] rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--dialog-shadow)] sm:mt-1.5 sm:w-[460px]"
+            >
               <div className="space-y-3">
                 {config.filters.length > 0 && (
                   <div className="space-y-2">
@@ -459,7 +613,7 @@ export function ViewToolbar({
                             onChange={(e) =>
                               handleChangeFilterField(filter, e.target.value)
                             }
-                            className={`${selectClass} h-8 w-full sm:w-32 sm:shrink-0`}
+                            className={`${selectCompactClass} w-full sm:w-32 sm:shrink-0`}
                           >
                             <option value="__name__">Название</option>
                             {collection.fields.map((field) => (
@@ -481,7 +635,7 @@ export function ViewToolbar({
                                 Boolean(nextMeta?.needsValue),
                               );
                             }}
-                            className={`${selectClass} h-8 min-w-0 flex-1 sm:w-32 sm:flex-none sm:shrink-0`}
+                            className={`${selectCompactClass} min-w-0 flex-1 sm:w-32 sm:flex-none sm:shrink-0`}
                           >
                             {ops.map((opItem) => (
                               <option key={opItem.op} value={opItem.op}>
@@ -563,6 +717,9 @@ export function ViewToolbar({
         {groupableFields.length > 0 && (
           <div className="sm:relative">
             <button
+              ref={(el) => {
+                triggerRefs.current.group = el;
+              }}
               type="button"
               aria-expanded={openPopover === "group"}
               onClick={() => togglePopover("group")}
@@ -581,8 +738,12 @@ export function ViewToolbar({
             </button>
 
             {openPopover === "group" && (
-              <div className="absolute left-0 right-0 top-full z-30 mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1.5 shadow-[var(--dialog-shadow)] sm:left-auto sm:right-0 sm:mt-1.5 sm:w-56">
-                <div className="space-y-0.5">
+              <div
+                ref={popoverRef}
+                style={popoverStyle}
+                className="absolute left-0 right-0 top-full z-30 mt-2 max-w-[calc(100vw-1rem)] rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1.5 shadow-[var(--dialog-shadow)] sm:mt-1.5 sm:w-56"
+              >
+                <div className="max-h-64 space-y-0.5 overflow-y-auto">
                   {layout !== "board" && (
                     <button
                       type="button"
@@ -633,6 +794,9 @@ export function ViewToolbar({
         {/* Sort popover */}
         <div className="sm:relative">
           <button
+            ref={(el) => {
+              triggerRefs.current.sort = el;
+            }}
             type="button"
             aria-expanded={openPopover === "sort"}
             onClick={() => togglePopover("sort")}
@@ -656,8 +820,12 @@ export function ViewToolbar({
           </button>
 
           {openPopover === "sort" && (
-            <div className="absolute left-0 right-0 top-full z-30 mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1.5 shadow-[var(--dialog-shadow)] sm:left-auto sm:right-0 sm:mt-1.5 sm:w-64">
-              <div className="space-y-0.5">
+            <div
+              ref={popoverRef}
+              style={popoverStyle}
+              className="absolute left-0 right-0 top-full z-30 mt-2 max-w-[calc(100vw-1rem)] rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1.5 shadow-[var(--dialog-shadow)] sm:mt-1.5 sm:w-64"
+            >
+              <div className="max-h-64 space-y-0.5 overflow-y-auto">
                 <button
                   type="button"
                   onClick={() => {
@@ -718,9 +886,9 @@ export function ViewToolbar({
                       onClick={() =>
                         onConfigChange({ ...config, sortDir: "asc" })
                       }
-                      className={`h-7 rounded-[4px] px-2 text-xs font-medium whitespace-nowrap transition-colors duration-150 ${
+                      className={`h-7 rounded-[4px] px-2 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
                         config.sortDir === "asc"
-                          ? "bg-[var(--bg)] text-[var(--ink)]"
+                          ? "bg-[var(--active-card-bg)] text-[var(--ink)] shadow-[var(--active-card-shadow)]"
                           : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
                       }`}
                     >
@@ -732,9 +900,9 @@ export function ViewToolbar({
                       onClick={() =>
                         onConfigChange({ ...config, sortDir: "desc" })
                       }
-                      className={`h-7 rounded-[4px] px-2 text-xs font-medium whitespace-nowrap transition-colors duration-150 ${
+                      className={`h-7 rounded-[4px] px-2 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
                         config.sortDir === "desc"
-                          ? "bg-[var(--bg)] text-[var(--ink)]"
+                          ? "bg-[var(--active-card-bg)] text-[var(--ink)] shadow-[var(--active-card-shadow)]"
                           : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
                       }`}
                     >
@@ -751,6 +919,9 @@ export function ViewToolbar({
         {collection.fields.length > 0 && (
           <div className="sm:relative">
             <button
+              ref={(el) => {
+                triggerRefs.current.fields = el;
+              }}
               type="button"
               aria-expanded={openPopover === "fields"}
               onClick={() => togglePopover("fields")}
@@ -761,7 +932,11 @@ export function ViewToolbar({
             </button>
 
             {openPopover === "fields" && (
-              <div className="absolute left-0 right-0 top-full z-30 mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 shadow-[var(--dialog-shadow)] sm:left-auto sm:right-0 sm:mt-1.5 sm:w-60">
+              <div
+                ref={popoverRef}
+                style={popoverStyle}
+                className="absolute left-0 right-0 top-full z-30 mt-2 max-w-[calc(100vw-1rem)] rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 shadow-[var(--dialog-shadow)] sm:mt-1.5 sm:w-60"
+              >
                 <div className="max-h-64 space-y-0.5 overflow-y-auto">
                   {collection.fields.map((field) => {
                     const checked = isFieldVisible(field);

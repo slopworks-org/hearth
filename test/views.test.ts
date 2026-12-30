@@ -48,6 +48,7 @@ import {
   getGroupableFields,
   getSortableFields,
   isDefaultViewState,
+  resolveScriptSections,
   VIEW_LAYOUT_LABELS,
   type RelationContext,
 } from "../src/viewUtils";
@@ -992,6 +993,39 @@ describe("Pure viewUtils evaluation", () => {
         attentionOnly: true,
       }),
     ).toBe(false);
+  });
+
+  test("resolveScriptSections preserves script order when sortBy is null and applies sort order when sortBy is set", () => {
+    const sections = [
+      { title: "Основные", itemIds: [3, 1, 2] },
+      { title: "Пустая", itemIds: [999] },
+    ];
+
+    const defaultSorted = applyViewSort(
+      items,
+      pantryCol,
+      DEFAULT_VIEW_CONFIG,
+      relationContext,
+      evaluated,
+    );
+    const preserved = resolveScriptSections(sections, defaultSorted, null);
+    expect(preserved?.map((s) => s.title)).toEqual(["Основные"]);
+    expect(preserved?.[0]?.items.map((i) => i.id)).toEqual([3, 1, 2]);
+
+    const sortedByPriceAsc = applyViewSort(
+      items,
+      pantryCol,
+      { ...DEFAULT_VIEW_CONFIG, sortBy: "price", sortDir: "asc" },
+      relationContext,
+      evaluated,
+    );
+    const explicitSorted = resolveScriptSections(
+      sections,
+      sortedByPriceAsc,
+      "price",
+    );
+    // Мука (85, id 2), Молоко (120, id 1), Соль (null -> last, id 3)
+    expect(explicitSorted?.[0]?.items.map((i) => i.id)).toEqual([2, 1, 3]);
   });
 });
 

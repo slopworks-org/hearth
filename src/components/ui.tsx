@@ -19,11 +19,17 @@ const btnDangerCompact =
 export const inputClass =
   "h-9 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-colors duration-150 focus:border-[var(--ink-muted)] focus:outline-none";
 
+export const inputCompactClass =
+  "h-8 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-colors duration-150 focus:border-[var(--ink-muted)] focus:outline-none";
+
 export const textareaClass =
   "w-full resize-y rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[13px] leading-relaxed text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-colors duration-150 focus:border-[var(--ink-muted)] focus:outline-none";
 
 export const selectClass =
   "h-9 w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[13px] text-[var(--ink)] transition-colors duration-150 focus:border-[var(--ink-muted)] focus:outline-none";
+
+export const selectCompactClass =
+  "h-8 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[13px] text-[var(--ink)] transition-colors duration-150 focus:border-[var(--ink-muted)] focus:outline-none";
 
 export const labelClass = "text-[12px] font-medium text-[var(--ink-muted)]";
 

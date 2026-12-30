@@ -35,6 +35,7 @@ import {
   DEFAULT_VIEW_CONFIG,
   getBoardGroupableFields,
   isDefaultViewState,
+  resolveScriptSections,
 } from "../viewUtils";
 import {
   btnGhostCompact,
@@ -275,30 +276,16 @@ export function CollectionView({
     );
   }, [layout, config.groupBy, sortedItems, collection, relationContext]);
 
-  const sortedById = useMemo(() => {
-    const map = new Map<number, CollectionItem>();
-    for (const item of sortedItems) map.set(item.id, item);
-    return map;
-  }, [sortedItems]);
-
   const sectionsToRender = useMemo(() => {
-    if (
-      layout !== "list" ||
-      config.groupBy !== null ||
-      !evaluated?.sections ||
-      evaluated.sections.length === 0
-    ) {
+    if (layout !== "list" || config.groupBy !== null) {
       return null;
     }
-    return evaluated.sections
-      .map((sec) => ({
-        title: sec.title,
-        items: sec.itemIds
-          .map((id) => sortedById.get(id))
-          .filter((entry): entry is CollectionItem => Boolean(entry)),
-      }))
-      .filter((sec) => sec.items.length > 0);
-  }, [layout, config.groupBy, evaluated?.sections, sortedById]);
+    return resolveScriptSections(
+      evaluated?.sections,
+      sortedItems,
+      config.sortBy,
+    );
+  }, [layout, config.groupBy, config.sortBy, evaluated?.sections, sortedItems]);
 
   const visibleCount = sectionsToRender
     ? sectionsToRender.reduce((acc, sec) => acc + sec.items.length, 0)
@@ -576,7 +563,7 @@ export function CollectionView({
             <button
               type="button"
               onClick={() => onOpenItem(item)}
-              className={`max-w-full truncate text-left text-[14px] font-medium after:absolute after:inset-0 after:content-[''] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              className={`block max-w-full truncate text-left text-[14px] font-medium after:absolute after:inset-0 after:content-[''] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 ${
                 isChecked
                   ? "text-[var(--ink-muted)] line-through"
                   : "text-[var(--ink)]"

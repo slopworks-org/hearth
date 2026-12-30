@@ -229,7 +229,7 @@ export function CollectionTable({
         className="cursor-pointer transition-colors duration-150 hover:bg-[var(--bg-subtle)]"
       >
         {toggleBoolField && (
-          <td className="w-10 py-2.5 pl-2 pr-1 align-middle">
+          <td className="w-10 py-2.5 pl-3 pr-1 align-middle">
             <button
               type="button"
               role="checkbox"
@@ -238,7 +238,7 @@ export function CollectionTable({
               onClick={() =>
                 void onToggleBool(item, toggleBoolField, !isChecked)
               }
-              className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              className={`inline-flex h-4 w-4 items-center justify-center rounded border align-middle transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 ${
                 isChecked
                   ? "border-[var(--primary-bg)] bg-[var(--primary-bg)] text-[var(--primary-ink)]"
                   : "border-[var(--border-strong)] bg-[var(--bg)] hover:border-[var(--ink-muted)]"
@@ -253,7 +253,7 @@ export function CollectionTable({
           <button
             type="button"
             onClick={() => onOpenItem(item)}
-            className={`max-w-[320px] truncate text-left text-[13.5px] font-medium focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 ${
+            className={`block max-w-[320px] truncate text-left text-[13.5px] font-medium focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 ${
               isChecked
                 ? "text-[var(--ink-muted)] line-through"
                 : "text-[var(--ink)]"
@@ -275,7 +275,7 @@ export function CollectionTable({
         ))}
 
         {hasStatusColumn && (
-          <td className="py-2.5 pl-3 pr-2 align-middle text-right">
+          <td className="py-2.5 px-3 align-middle text-right">
             <div className="inline-flex items-center justify-end gap-2">
               {rowBadge && (
                 <span
@@ -311,7 +311,7 @@ export function CollectionTable({
         <thead>
           <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)]">
             {toggleBoolField && (
-              <th scope="col" className="w-10 py-2.5 pl-2 pr-1">
+              <th scope="col" className="w-10 py-2.5 pl-3 pr-1">
                 <span className="sr-only">{toggleBoolField.label}</span>
               </th>
             )}
@@ -378,7 +378,7 @@ export function CollectionTable({
             {hasStatusColumn && (
               <th
                 scope="col"
-                className="py-2.5 pl-3 pr-2 text-right text-xs font-medium text-[var(--ink-muted)] whitespace-nowrap"
+                className="py-2.5 px-3 text-right text-xs font-medium text-[var(--ink-muted)] whitespace-nowrap"
               >
                 Статус
               </th>
@@ -393,12 +393,12 @@ export function CollectionTable({
                 return (
                   <Fragment key={group.key}>
                     <tr className="bg-[var(--bg-subtle)]">
-                      <td colSpan={totalColumns} className="px-2 py-2">
+                      <td colSpan={totalColumns} className="p-0">
                         <button
                           type="button"
                           aria-expanded={!collapsed}
                           onClick={() => onToggleGroup(group.key)}
-                          className="inline-flex items-center gap-2 text-[13px] font-medium text-[var(--ink)] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2"
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
                         >
                           {collapsed ? (
                             <ChevronRight
