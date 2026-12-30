@@ -17,6 +17,7 @@ import type {
   CollectionItem,
   ScriptAction,
   User,
+  ViewLayout,
 } from "./types";
 
 const THEME_STORAGE_KEY = "hearth-theme";
@@ -42,6 +43,15 @@ function readSectionFromUrl(): string | null {
   return raw ? raw : null;
 }
 
+function readViewIdFromUrl(): number | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get("view")?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 function readInviteFromUrl(): string | null {
   if (typeof window === "undefined") return null;
   const params = new URLSearchParams(window.location.search);
@@ -57,16 +67,37 @@ function clearInviteFromUrl(): void {
   window.history.replaceState({}, "", url.toString());
 }
 
-function writeSectionToUrl(section: string | null, replace = false): void {
+function writeNavigationToUrl(
+  section: string | null,
+  viewId: number | null,
+  replace = false,
+): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
+  let changed = false;
+
   if (!section) {
-    if (!url.searchParams.has("section")) return;
-    url.searchParams.delete("section");
-  } else {
-    if (url.searchParams.get("section") === section) return;
+    if (url.searchParams.has("section")) {
+      url.searchParams.delete("section");
+      changed = true;
+    }
+  } else if (url.searchParams.get("section") !== section) {
     url.searchParams.set("section", section);
+    changed = true;
   }
+
+  const nextViewStr = viewId !== null ? String(viewId) : null;
+  if (!nextViewStr) {
+    if (url.searchParams.has("view")) {
+      url.searchParams.delete("view");
+      changed = true;
+    }
+  } else if (url.searchParams.get("view") !== nextViewStr) {
+    url.searchParams.set("view", nextViewStr);
+    changed = true;
+  }
+
+  if (!changed) return;
   if (replace) {
     window.history.replaceState({}, "", url.toString());
   } else {
@@ -91,6 +122,10 @@ function App() {
   const [activeSection, setActiveSection] = useState<string>(
     () => readSectionFromUrl() ?? "",
   );
+  const [activeViewId, setActiveViewId] = useState<number | null>(() =>
+    readViewIdFromUrl(),
+  );
+  const [activeLayout, setActiveLayout] = useState<ViewLayout>("list");
   const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
   const [schemaModalOpen, setSchemaModalOpen] = useState(false);
   const [newCollectionOpen, setNewCollectionOpen] = useState(false);
@@ -173,6 +208,7 @@ function App() {
     if (isOAuthRoute) return;
     const handlePopState = () => {
       setInviteToken(readInviteFromUrl());
+      setActiveViewId(readViewIdFromUrl());
       const fromUrl = readSectionFromUrl();
       if (fromUrl) {
         setActiveSection(fromUrl);
@@ -205,7 +241,8 @@ function App() {
     if (!isSpecial && !matchesCollection) {
       const fallback = state.collections[0]?.slug ?? "";
       setActiveSection(fallback);
-      writeSectionToUrl(fallback || null, true);
+      setActiveViewId(null);
+      writeNavigationToUrl(fallback || null, null, true);
     }
   }, [isOAuthRoute, state, activeSection, isAdmin]);
 
@@ -219,6 +256,25 @@ function App() {
       null
     );
   }, [state, activeSection]);
+
+  useEffect(() => {
+    if (isOAuthRoute || !state) return;
+    if (!activeCollection) {
+      setActiveLayout("list");
+      if (activeViewId !== null) {
+        setActiveViewId(null);
+        writeNavigationToUrl(activeSection || null, null, true);
+      }
+      return;
+    }
+    if (activeViewId !== null) {
+      const views = state.viewsByCollection[activeCollection.id] ?? [];
+      if (!views.some((v) => v.id === activeViewId)) {
+        setActiveViewId(null);
+        writeNavigationToUrl(activeCollection.slug, null, true);
+      }
+    }
+  }, [isOAuthRoute, state, activeCollection, activeSection, activeViewId]);
 
   const handleToggleTheme = useCallback(() => {
     setTheme((prev) => (prev === "light" ? "dark" : "light"));
@@ -259,11 +315,22 @@ function App() {
 
   const handleSelectSection = (section: string) => {
     setActiveSection(section);
+    setActiveViewId(null);
+    setActiveLayout("list");
     setSchemaModalOpen(false);
     setItemModalOpen(false);
     setEditingItem(null);
-    writeSectionToUrl(section);
+    writeNavigationToUrl(section, null);
   };
+
+  const handleSelectView = useCallback(
+    (viewId: number | null) => {
+      setActiveViewId(viewId);
+      const sectionSlug = activeCollection?.slug ?? (activeSection || null);
+      writeNavigationToUrl(sectionSlug, viewId);
+    },
+    [activeCollection, activeSection],
+  );
 
   const handleRevokeOAuth = async (id: number) => {
     await api.revokeOAuthAuthorization(id);
@@ -273,13 +340,15 @@ function App() {
   const handleCollectionCreated = async (collection: Collection) => {
     await refreshState();
     setActiveSection(collection.slug);
-    writeSectionToUrl(collection.slug);
+    setActiveViewId(null);
+    setActiveLayout("list");
+    writeNavigationToUrl(collection.slug, null);
   };
 
   const handleSchemaSaved = async (updated: Collection) => {
     await refreshState();
     setActiveSection(updated.slug);
-    writeSectionToUrl(updated.slug, true);
+    writeNavigationToUrl(updated.slug, activeViewId, true);
   };
 
   const handleCollectionDeleted = async (deletedId: number) => {
@@ -288,7 +357,9 @@ function App() {
     const remaining = next.collections.filter((c) => c.id !== deletedId);
     const fallbackSlug = remaining[0]?.slug ?? "";
     setActiveSection(fallbackSlug);
-    writeSectionToUrl(fallbackSlug || null, true);
+    setActiveViewId(null);
+    setActiveLayout("list");
+    writeNavigationToUrl(fallbackSlug || null, null, true);
   };
 
   const handleOpenItem = (item: CollectionItem) => {
@@ -480,7 +551,13 @@ function App() {
       />
 
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 md:px-10 md:py-8">
-        <div className="mx-auto max-w-4xl">
+        <div
+          className={`mx-auto ${
+            activeCollection && activeLayout !== "list"
+              ? "max-w-6xl"
+              : "max-w-4xl"
+          }`}
+        >
           {activeSection === "users" && isAdmin ? (
             <UsersView
               currentUser={activeUser}
@@ -507,9 +584,16 @@ function App() {
                   allCollections={state.collections}
                   items={state.itemsByCollection[activeCollection.id] ?? []}
                   itemsByCollection={state.itemsByCollection}
+                  views={state.viewsByCollection[activeCollection.id] ?? []}
+                  activeViewId={activeViewId}
                   {...(evaluated !== undefined ? { evaluated } : {})}
                   activeUser={activeUser}
                   isAdmin={isAdmin}
+                  onSelectView={handleSelectView}
+                  onViewsChanged={async () => {
+                    await refreshState();
+                  }}
+                  onLayoutChange={setActiveLayout}
                   onOpenItem={handleOpenItem}
                   onCreateItem={handleCreateItem}
                   onOpenSchema={() => setSchemaModalOpen(true)}

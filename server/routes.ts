@@ -26,11 +26,13 @@ import {
   createCollectionItemRecord,
   createCollectionRecord,
   createCollectionScriptRecord,
+  createCollectionViewRecord,
   createInviteRecord,
   createUserRecord,
   deleteCollectionItemRecord,
   deleteCollectionRecord,
   deleteCollectionScriptRecord,
+  deleteCollectionViewRecord,
   deleteInviteRecord,
   deleteSessionByTokenHash,
   deleteUserRecord,
@@ -39,6 +41,7 @@ import {
   getCollectionById,
   getCollectionItemById,
   getCollectionScriptById,
+  getCollectionViewById,
   getOAuthAuthorizationById,
   getUserAuthByUsername,
   getUserById,
@@ -46,8 +49,10 @@ import {
   listActionLogs,
   listAdminUsers,
   listAllScripts,
+  listAllViews,
   listCollectionItems,
   listCollectionScripts,
+  listCollectionViews,
   listCollections,
   listInvites,
   listMcpActivity,
@@ -58,11 +63,14 @@ import {
   revokeUserOAuthTokens,
   revokeUserSessions,
   sanitizeFields,
+  sanitizeViewConfig,
+  sanitizeViewLayout,
   setupFirstAdmin,
   updateAdminUser,
   updateCollectionItemRecord,
   updateCollectionRecord,
   updateCollectionScriptRecord,
+  updateCollectionViewRecord,
   updateUserLastLogin,
   updateUserProfile,
 } from "./db.js";
@@ -81,6 +89,7 @@ import type {
   AuthStatus,
   CollectionItem,
   CollectionScript,
+  CollectionViewRecord,
   EvaluatedCollection,
   ScriptOperation,
 } from "./types.js";
@@ -474,19 +483,27 @@ export async function handleApiRequest(
     const ctxData = buildScriptContextData();
     const collections = ctxData.allCollections;
     const allScripts = listAllScripts();
+    const allViews = listAllViews();
 
     const itemsByCollection: Record<number, CollectionItem[]> = {};
     const scriptsByCollection: Record<number, CollectionScript[]> = {};
+    const viewsByCollection: Record<number, CollectionViewRecord[]> = {};
     const evaluatedByCollection: Record<number, EvaluatedCollection> = {};
 
     for (const col of collections) {
       itemsByCollection[col.id] = ctxData.itemsByCollectionId.get(col.id) ?? [];
       scriptsByCollection[col.id] = [];
+      viewsByCollection[col.id] = [];
     }
 
     for (const script of allScripts) {
       const list = (scriptsByCollection[script.collection_id] ??= []);
       list.push(script);
+    }
+
+    for (const view of allViews) {
+      const list = (viewsByCollection[view.collection_id] ??= []);
+      list.push(view);
     }
 
     for (const col of collections) {
@@ -507,6 +524,7 @@ export async function handleApiRequest(
       collections,
       itemsByCollection,
       scriptsByCollection,
+      viewsByCollection,
       evaluatedByCollection,
       oauthAuthorizations,
       mcpActivity: listMcpActivity(50),
@@ -950,6 +968,136 @@ export async function handleApiRequest(
         return jsonResponse({ error: "Элемент не найден" }, 404);
       }
       return jsonResponse({ ok: true, id: itemId });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Collection Views CRUD (Authenticated: admin & member)
+  // -------------------------------------------------------------------------
+
+  const colViewsMatch = /^\/api\/collections\/([^/]+)\/views$/.exec(pathname);
+  if (colViewsMatch) {
+    const collectionId = parsePositiveId(colViewsMatch[1]);
+    const col = collectionId ? getCollectionById(collectionId) : null;
+    if (!col) {
+      return jsonResponse({ error: "Коллекция не найдена" }, 404);
+    }
+
+    if (method === "GET") {
+      return jsonResponse(listCollectionViews(col.id));
+    }
+
+    if (method === "POST") {
+      const parsed = await parseApiObjectBody(req);
+      if (!parsed.ok) return parsed.response;
+
+      const name =
+        typeof parsed.body.name === "string" ? parsed.body.name.trim() : "";
+      if (!name) {
+        return jsonResponse(
+          { error: "Название представления обязательно" },
+          400,
+        );
+      }
+      if (name.length > 64) {
+        return jsonResponse(
+          { error: "Название представления не должно превышать 64 символов" },
+          400,
+        );
+      }
+
+      const layout = sanitizeViewLayout(parsed.body.layout);
+      const config = sanitizeViewConfig(parsed.body.config, col.fields);
+      const sortOrder =
+        typeof parsed.body.sort_order === "number" &&
+        Number.isFinite(parsed.body.sort_order)
+          ? parsed.body.sort_order
+          : undefined;
+
+      const created = createCollectionViewRecord({
+        collectionId: col.id,
+        name,
+        layout,
+        config,
+        sortOrder,
+        createdBy: session.user.name,
+      });
+      return jsonResponse(created, 201);
+    }
+  }
+
+  const colViewMatch = /^\/api\/collections\/([^/]+)\/views\/([^/]+)$/.exec(
+    pathname,
+  );
+  if (colViewMatch) {
+    const collectionId = parsePositiveId(colViewMatch[1]);
+    const viewId = parsePositiveId(colViewMatch[2]);
+
+    if (method === "PATCH") {
+      const col = collectionId ? getCollectionById(collectionId) : null;
+      if (!col) {
+        return jsonResponse({ error: "Коллекция не найдена" }, 404);
+      }
+
+      const existing = viewId ? getCollectionViewById(col.id, viewId) : null;
+      if (!existing) {
+        return jsonResponse({ error: "Представление не найдено" }, 404);
+      }
+
+      const parsed = await parseApiObjectBody(req);
+      if (!parsed.ok) return parsed.response;
+
+      let nextName: string | undefined;
+      if (parsed.body.name !== undefined) {
+        const trimmed =
+          typeof parsed.body.name === "string" ? parsed.body.name.trim() : "";
+        if (!trimmed) {
+          return jsonResponse(
+            { error: "Название представления не может быть пустым" },
+            400,
+          );
+        }
+        if (trimmed.length > 64) {
+          return jsonResponse(
+            { error: "Название представления не должно превышать 64 символов" },
+            400,
+          );
+        }
+        nextName = trimmed;
+      }
+
+      const nextLayout =
+        parsed.body.layout !== undefined
+          ? sanitizeViewLayout(parsed.body.layout)
+          : undefined;
+      const nextConfig =
+        parsed.body.config !== undefined
+          ? sanitizeViewConfig(parsed.body.config, col.fields)
+          : undefined;
+      const nextSortOrder =
+        typeof parsed.body.sort_order === "number" &&
+        Number.isFinite(parsed.body.sort_order)
+          ? parsed.body.sort_order
+          : undefined;
+
+      const updated = updateCollectionViewRecord(col.id, existing.id, {
+        name: nextName,
+        layout: nextLayout,
+        config: nextConfig,
+        sortOrder: nextSortOrder,
+      });
+      return jsonResponse(updated);
+    }
+
+    if (method === "DELETE") {
+      if (!collectionId || !viewId) {
+        return jsonResponse({ error: "Некорректные параметры запроса" }, 400);
+      }
+      const deleted = deleteCollectionViewRecord(collectionId, viewId);
+      if (!deleted) {
+        return jsonResponse({ error: "Представление не найдено" }, 404);
+      }
+      return jsonResponse({ ok: true, id: viewId });
     }
   }
 

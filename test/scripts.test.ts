@@ -28,6 +28,7 @@ initDatabase();
 function resetCollections(): void {
   // Isolate from other test files sharing the in-memory DB module in `bun test`.
   db.exec(`
+    DELETE FROM collection_views;
     DELETE FROM collection_scripts;
     DELETE FROM collection_items;
     DELETE FROM collections;

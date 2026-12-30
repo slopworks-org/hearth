@@ -39,6 +39,7 @@ function resetDatabase(): void {
     DELETE FROM sessions;
     DELETE FROM mcp_activity;
     DELETE FROM action_logs;
+    DELETE FROM collection_views;
     DELETE FROM collection_scripts;
     DELETE FROM collection_items;
     DELETE FROM collections;
