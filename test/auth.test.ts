@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 The Fisher Slopworks Co
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -18,7 +18,25 @@ const { handleOAuthRequest } = await import("../server/oauth");
 
 initDatabase();
 
+function resetDatabase(): void {
+  // Isolate from other test files sharing the in-memory DB module in `bun test`.
+  db.exec(`
+    DELETE FROM oauth_codes;
+    DELETE FROM oauth_tokens;
+    DELETE FROM oauth_clients;
+    DELETE FROM invites;
+    DELETE FROM sessions;
+    DELETE FROM mcp_activity;
+    DELETE FROM action_logs;
+    DELETE FROM collection_scripts;
+    DELETE FROM collection_items;
+    DELETE FROM collections;
+    DELETE FROM users;
+  `);
+}
+
 afterAll(() => {
+  resetDatabase();
   fs.rmSync(tempDataDir, { recursive: true, force: true });
 });
 
@@ -166,6 +184,11 @@ describe("Authentication, Invites, RBAC & User Administration", () => {
   let inviteToken = "";
   let pantryId = 0;
   let createdCollectionId = 0;
+
+  beforeAll(() => {
+    resetDatabase();
+    initDatabase();
+  });
 
   test("fresh DB boots with empty users (needsSetup=true), 0 collections, and blocks unauthenticated API access", async () => {
     const health = await apiCall("GET", "/api/health");

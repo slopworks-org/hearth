@@ -1,12 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import ts from "typescript";
 import { DEFAULT_NEW_SCRIPT_TEMPLATE } from "../src/fieldUtils";
 import { buildCollectionDts, SCRIPT_TYPES_DTS } from "../src/scriptTypesDts";
 import type { Collection } from "../src/types";
 
+const tempDataDir = fs.mkdtempSync(
+  path.join(os.tmpdir(), "hearth-scripts-test-"),
+);
 process.env.DATABASE_PATH = ":memory:";
+process.env.DATA_DIR = tempDataDir;
 
 const {
   createCollectionItemRecord,
@@ -19,6 +24,20 @@ const {
 const { testScriptCode } = await import("../server/scriptRunner");
 
 initDatabase();
+
+function resetCollections(): void {
+  // Isolate from other test files sharing the in-memory DB module in `bun test`.
+  db.exec(`
+    DELETE FROM collection_scripts;
+    DELETE FROM collection_items;
+    DELETE FROM collections;
+  `);
+}
+
+afterAll(() => {
+  resetCollections();
+  fs.rmSync(tempDataDir, { recursive: true, force: true });
+});
 
 const TS_LIB_DIR = path.dirname(
   ts.getDefaultLibFilePath({ target: ts.ScriptTarget.ES2022 }),
@@ -85,12 +104,7 @@ function getPantryCollection(): Collection {
 
 describe("Monaco Script TypeScript API", () => {
   test("fresh database boots with 0 pre-seeded collections and supports sanitized collection icons", () => {
-    // Isolate from other test files sharing the in-memory DB module in `bun test`.
-    db.exec(`
-      DELETE FROM collection_scripts;
-      DELETE FROM collection_items;
-      DELETE FROM collections;
-    `);
+    resetCollections();
     initDatabase();
     expect(listCollections()).toEqual([]);
 
