@@ -985,3 +985,38 @@ export function cloneViewConfig(config: ViewConfig): ViewConfig {
       : {}),
   };
 }
+
+/** Resolve scripted list sections while respecting explicit sort order when sortBy is active. */
+export function resolveScriptSections(
+  sections: EvaluatedCollection["sections"] | undefined,
+  sortedItems: CollectionItem[],
+  sortBy: string | null,
+): Array<{ title: string; items: CollectionItem[] }> | null {
+  if (!sections || sections.length === 0) return null;
+
+  const sortedById = new Map<number, CollectionItem>();
+  const rankById = new Map<number, number>();
+  sortedItems.forEach((item, index) => {
+    sortedById.set(item.id, item);
+    rankById.set(item.id, index);
+  });
+
+  return sections
+    .map((sec) => {
+      const sectionItems = sec.itemIds
+        .map((id) => sortedById.get(id))
+        .filter((entry): entry is CollectionItem => Boolean(entry));
+      if (sortBy !== null) {
+        sectionItems.sort(
+          (a, b) =>
+            (rankById.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+            (rankById.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+        );
+      }
+      return {
+        title: sec.title,
+        items: sectionItems,
+      };
+    })
+    .filter((sec) => sec.items.length > 0);
+}

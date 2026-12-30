@@ -9,8 +9,10 @@
     Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
-:root {
+:root,
+[data-theme="light"] {
   color-scheme: light;
+  scrollbar-color: var(--border-strong) transparent;
   --bg: #ffffff;
   --bg-subtle: #f7f7f8;
   --bg-hover: #efeff2;

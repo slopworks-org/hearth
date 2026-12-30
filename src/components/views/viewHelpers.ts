@@ -64,7 +64,8 @@ export function computeStepperNextValue(
 }
 
 export function useDismissPopover(
-  containerRef: RefObject<HTMLElement | null>,
+  popoverRef: RefObject<HTMLElement | null>,
+  triggerRef: RefObject<HTMLElement | null>,
   open: boolean,
   onClose: () => void,
 ): void {
@@ -73,18 +74,22 @@ export function useDismissPopover(
 
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
-      if (
-        containerRef.current &&
-        target &&
-        !containerRef.current.contains(target)
-      ) {
+      if (!target) return;
+      const insidePopover = Boolean(popoverRef.current?.contains(target));
+      const insideTrigger = Boolean(triggerRef.current?.contains(target));
+      if (!insidePopover && !insideTrigger) {
         onClose();
       }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
+        const trigger = triggerRef.current;
         onClose();
+        if (trigger && trigger.isConnected) {
+          trigger.focus();
+        }
       }
     };
 
@@ -94,5 +99,5 @@ export function useDismissPopover(
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [containerRef, open, onClose]);
+  }, [popoverRef, triggerRef, open, onClose]);
 }
