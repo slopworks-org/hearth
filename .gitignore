@@ -1,0 +1,7 @@
+node_modules/
+dist/
+data/
+.checkpoint-studio/
+.env
+.DS_Store
+*.log

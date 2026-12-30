@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 The Fisher Slopworks Co
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Fast lint and format checks run on staged files at commit time;
+# `bun run check` runs the full gate in CI and before opening a PR.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: lint
+      glob: "*.{ts,tsx}"
+      run: bunx oxlint {staged_files}
+
+    # Checks rather than rewrites so staging stays explicit. Run `bun run format`.
+    - name: format
+      glob: "*.{ts,tsx,css}"
+      run: bun fmt --check {staged_files}

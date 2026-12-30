@@ -1,0 +1,41 @@
+{
+  "name": "hearth",
+  "version": "0.2.0",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run scripts/build.ts && bun --watch server/index.ts",
+    "build": "bun run scripts/build.ts",
+    "build:aot": "bun run scripts/build-aot.ts",
+    "start": "bun run server/index.ts",
+    "typecheck": "bun check --no-script",
+    "lint": "oxlint",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "knip": "knip",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun run knip && bun run test",
+    "prepare": "lefthook install"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^6.0.1",
+    "@fontsource/jetbrains-mono": "^6.0.1",
+    "@tabler/icons-react": "^3.64.0",
+    "lucide-react": "^0.511.0",
+    "monaco-editor": "^0.52.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "bun-plugin-tailwind": "latest",
+    "knip": "^6.59.0",
+    "lefthook": "^2.3.3",
+    "oxlint": "^1.100.0",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3"
+  }
+}
