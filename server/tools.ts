@@ -2,16 +2,23 @@ import {
   createCollectionItemRecord,
   createCollectionRecord,
   createCollectionScriptRecord,
+  createCollectionViewRecord,
   deleteCollectionItemRecord,
   deleteCollectionScriptRecord,
+  deleteCollectionViewRecord,
+  getCollectionViewById,
   listCollectionItems,
   listCollectionScripts,
+  listCollectionViews,
   listCollections,
   resolveCollection,
   sanitizeFields,
+  sanitizeViewConfig,
+  sanitizeViewLayout,
   updateCollectionItemRecord,
   updateCollectionRecord,
   updateCollectionScriptRecord,
+  updateCollectionViewRecord,
 } from "./db.js";
 import {
   buildScriptContextData,
@@ -369,11 +376,12 @@ export function listCollectionsTool(): ToolOutcome {
   for (const col of collections) {
     const items = listCollectionItems(col.id);
     const scripts = listCollectionScripts(col.id);
+    const views = listCollectionViews(col.id);
     const enabledCount = scripts.filter((s) => s.enabled).length;
 
     lines.push("");
     lines.push(
-      `• ${col.name} (slug: "${col.slug}", id: ${col.id}${col.icon ? `, icon: "${col.icon}"` : ""}, записей: ${items.length}, скриптов: ${enabledCount}/${scripts.length})`,
+      `• ${col.name} (slug: "${col.slug}", id: ${col.id}${col.icon ? `, icon: "${col.icon}"` : ""}, записей: ${items.length}, скриптов: ${enabledCount}/${scripts.length}, представлений: ${views.length})`,
     );
     if (col.fields.length === 0) {
       lines.push("  Поля: только название (name)");
@@ -1136,5 +1144,216 @@ export function getHouseholdSummaryTool(): ToolOutcome {
   return {
     text: lines.join("\n"),
     summary: `Запрошена сводка по дому (${collections.length} коллекц.)`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 16-18: Custom Views Tools
+// ---------------------------------------------------------------------------
+
+/** List all saved views for a collection with id, name, layout, config, and sort_order. */
+export function listViewsTool(args: { collection: string }): ToolOutcome {
+  const col = resolveCollection(args.collection);
+  if (!col) {
+    return {
+      text: `Коллекция «${args.collection}» не найдена.`,
+      summary: `Не найдена коллекция: ${args.collection}`,
+      isError: true,
+    };
+  }
+
+  const views = listCollectionViews(col.id);
+  if (views.length === 0) {
+    return {
+      text: `В коллекции «${col.name}» пока нет сохранённых представлений.`,
+      summary: `Представления ${col.name}: пусто`,
+    };
+  }
+
+  const lines: string[] = [
+    `Представления коллекции «${col.name}» (${views.length}):`,
+  ];
+  for (const v of views) {
+    lines.push(
+      `• [#${v.id}] ${v.name} (layout: ${v.layout}, sort_order: ${v.sort_order}, автор: ${v.created_by || "—"})`,
+    );
+    lines.push(`  config: ${JSON.stringify(v.config)}`);
+  }
+
+  return {
+    text: lines.join("\n"),
+    summary: `Просмотрены представления ${col.name} (${views.length})`,
+  };
+}
+
+/** Create or update a custom view for a collection (matched by viewId or exact case-insensitive name). */
+export function saveViewTool(
+  args: {
+    collection: string;
+    viewId?: number | undefined;
+    name: string;
+    layout?: string | undefined;
+    groupBy?: string | null | undefined;
+    sortBy?: string | null | undefined;
+    sortDir?: string | undefined;
+    filters?: unknown;
+    visibleFields?: string[] | null | undefined;
+    attentionOnly?: boolean | undefined;
+  },
+  userName: string,
+): ToolOutcome {
+  const col = resolveCollection(args.collection);
+  if (!col) {
+    return {
+      text: `Коллекция «${args.collection}» не найдена.`,
+      summary: `Не найдена коллекция: ${args.collection}`,
+      isError: true,
+    };
+  }
+
+  const name = args.name.trim();
+  if (!name) {
+    return {
+      text: "Ошибка: укажите название представления (name).",
+      summary: "Ошибка save_view (нет name)",
+      isError: true,
+    };
+  }
+  if (name.length > 64) {
+    return {
+      text: "Ошибка: название представления не должно превышать 64 символов.",
+      summary: "Ошибка save_view (длинное name)",
+      isError: true,
+    };
+  }
+
+  let existing = null;
+  if (args.viewId !== undefined) {
+    existing = getCollectionViewById(col.id, args.viewId);
+    if (!existing) {
+      return {
+        text: `Представление #${args.viewId} не найдено в коллекции «${col.name}».`,
+        summary: `Представление #${args.viewId} не найдено в ${col.name}`,
+        isError: true,
+      };
+    }
+  } else {
+    const normName = normalizeExact(name);
+    existing =
+      listCollectionViews(col.id).find(
+        (v) => normalizeExact(v.name) === normName,
+      ) ?? null;
+  }
+
+  const baseConfig = existing
+    ? existing.config
+    : {
+        groupBy: null,
+        sortBy: null,
+        sortDir: "asc",
+        filters: [],
+        visibleFields: null,
+        attentionOnly: false,
+      };
+
+  const mergedConfig = sanitizeViewConfig(
+    {
+      groupBy: args.groupBy !== undefined ? args.groupBy : baseConfig.groupBy,
+      sortBy: args.sortBy !== undefined ? args.sortBy : baseConfig.sortBy,
+      sortDir: args.sortDir !== undefined ? args.sortDir : baseConfig.sortDir,
+      filters: args.filters !== undefined ? args.filters : baseConfig.filters,
+      visibleFields:
+        args.visibleFields !== undefined
+          ? args.visibleFields
+          : baseConfig.visibleFields,
+      attentionOnly:
+        args.attentionOnly !== undefined
+          ? args.attentionOnly
+          : baseConfig.attentionOnly,
+    },
+    col.fields,
+  );
+
+  const layout =
+    args.layout !== undefined
+      ? sanitizeViewLayout(args.layout)
+      : existing
+        ? existing.layout
+        : "list";
+
+  if (existing) {
+    const updated = updateCollectionViewRecord(col.id, existing.id, {
+      name,
+      layout,
+      config: mergedConfig,
+    })!;
+    return {
+      text: `Представление «${updated.name}» [#${updated.id}] в «${col.name}» обновлено (layout: ${updated.layout}).\nconfig: ${JSON.stringify(updated.config)}`,
+      summary: `Обновлено представление ${col.name}: ${updated.name}`,
+    };
+  }
+
+  const created = createCollectionViewRecord({
+    collectionId: col.id,
+    name,
+    layout,
+    config: mergedConfig,
+    createdBy: userName,
+  });
+
+  return {
+    text: `Создано представление «${created.name}» [#${created.id}] в «${col.name}» (layout: ${created.layout}).\nconfig: ${JSON.stringify(created.config)}`,
+    summary: `Создано представление ${col.name}: ${created.name}`,
+  };
+}
+
+/** Delete a custom view from a collection by viewId or exact case-insensitive name. */
+export function deleteViewTool(args: {
+  collection: string;
+  viewId?: number | undefined;
+  name?: string | undefined;
+}): ToolOutcome {
+  const col = resolveCollection(args.collection);
+  if (!col) {
+    return {
+      text: `Коллекция «${args.collection}» не найдена.`,
+      summary: `Не найдена коллекция: ${args.collection}`,
+      isError: true,
+    };
+  }
+
+  const trimmedName = typeof args.name === "string" ? args.name.trim() : "";
+  if (args.viewId === undefined && !trimmedName) {
+    return {
+      text: "Ошибка: укажите viewId или name представления для удаления.",
+      summary: "Ошибка delete_view (нет viewId/name)",
+      isError: true,
+    };
+  }
+
+  let target = null;
+  if (args.viewId !== undefined) {
+    target = getCollectionViewById(col.id, args.viewId);
+  } else if (trimmedName) {
+    const normName = normalizeExact(trimmedName);
+    target =
+      listCollectionViews(col.id).find(
+        (v) => normalizeExact(v.name) === normName,
+      ) ?? null;
+  }
+
+  const label = trimmedName || `#${args.viewId ?? "?"}`;
+  if (!target) {
+    return {
+      text: `Представление «${label}» не найдено в коллекции «${col.name}».`,
+      summary: `Представление не найдено в ${col.name}: ${label}`,
+      isError: true,
+    };
+  }
+
+  deleteCollectionViewRecord(col.id, target.id);
+  return {
+    text: `Удалено представление «${target.name}» [#${target.id}] из «${col.name}».`,
+    summary: `Удалено представление ${col.name}: ${target.name}`,
   };
 }

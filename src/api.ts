@@ -5,6 +5,7 @@ import type {
   Collection,
   CollectionItem,
   CollectionScript,
+  CollectionViewRecord,
   CreateInviteResponse,
   FieldDefinition,
   ImageAttachment,
@@ -16,6 +17,8 @@ import type {
   ScriptTestResult,
   User,
   UserRole,
+  ViewConfig,
+  ViewLayout,
 } from "./types";
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -277,6 +280,48 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  // Collection Views
+  getViews: (collectionId: number) =>
+    request<CollectionViewRecord[]>(`/api/collections/${collectionId}/views`),
+
+  createView: (
+    collectionId: number,
+    payload: {
+      name: string;
+      layout?: ViewLayout;
+      config?: ViewConfig;
+      sort_order?: number;
+    },
+  ) =>
+    request<CollectionViewRecord>(`/api/collections/${collectionId}/views`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateView: (
+    collectionId: number,
+    viewId: number,
+    payload: {
+      name?: string;
+      layout?: ViewLayout;
+      config?: ViewConfig;
+      sort_order?: number;
+    },
+  ) =>
+    request<CollectionViewRecord>(
+      `/api/collections/${collectionId}/views/${viewId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  deleteView: (collectionId: number, viewId: number) =>
+    request<{ ok: boolean; id: number }>(
+      `/api/collections/${collectionId}/views/${viewId}`,
+      { method: "DELETE" },
+    ),
 
   // Declarative Script Actions
   runAction: (payload: {

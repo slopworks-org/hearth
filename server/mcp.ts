@@ -9,14 +9,17 @@ import {
   adjustNumberFieldTool,
   createCollectionTool,
   deleteScriptTool,
+  deleteViewTool,
   getHouseholdSummaryTool,
   getItemImagesTool,
   listCollectionsTool,
   listItemsTool,
   listScriptsTool,
+  listViewsTool,
   removeItemTool,
   runCollectionScriptsTool,
   saveScriptTool,
+  saveViewTool,
   testScriptTool,
   uploadImageTool,
   upsertItemTool,
@@ -62,7 +65,7 @@ const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "list_collections",
     description:
-      "List all household collections with their IDs, slugs, item counts, script counts, and complete 8-type field schemas (keys, labels, types, options, units, stepper, targetCollectionSlug). Always call this first to inspect available collections and field keys.",
+      "List all household collections with their IDs, slugs, item counts, script counts, view counts, and complete 8-type field schemas (keys, labels, types, options, units, stepper, targetCollectionSlug). Always call this first to inspect available collections and field keys.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -457,6 +460,126 @@ const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "list_views",
+    description:
+      "List all saved custom views (list, table, board) for a collection with their IDs, names, layouts, sort_order, and filter/sort/group configs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        collection: {
+          type: "string",
+          description: "Collection slug, name, or numeric ID.",
+        },
+      },
+      required: ["collection"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "save_view",
+    description:
+      "Create or update a saved custom view on a collection (matched by viewId or exact case-insensitive name). Supports list, table, and board layouts, grouping, sorting, structured filters, visibleFields, and attentionOnly.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        collection: {
+          type: "string",
+          description: "Collection slug, name, or numeric ID.",
+        },
+        viewId: {
+          type: "integer",
+          description: "Optional view ID to update directly.",
+        },
+        name: {
+          type: "string",
+          description: "View display name (1-64 chars).",
+        },
+        layout: {
+          type: "string",
+          enum: ["list", "table", "board"],
+          description: 'View layout mode ("list", "table", or "board").',
+        },
+        groupBy: {
+          type: ["string", "null"],
+          description: "Field key to group items by, or null.",
+        },
+        sortBy: {
+          type: ["string", "null"],
+          description:
+            'Field key, "__name__", or "__updated_at__" to sort by, or null.',
+        },
+        sortDir: {
+          type: "string",
+          enum: ["asc", "desc"],
+          description: 'Sort direction ("asc" or "desc").',
+        },
+        filters: {
+          type: "array",
+          description: "Structured filter rules.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              field: { type: "string" },
+              op: {
+                type: "string",
+                enum: [
+                  "contains",
+                  "not_contains",
+                  "eq",
+                  "neq",
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte",
+                  "before",
+                  "after",
+                  "is_true",
+                  "is_false",
+                  "is_empty",
+                  "is_not_empty",
+                ],
+              },
+              value: {
+                type: ["string", "number", "boolean", "null"],
+              },
+            },
+            required: ["field", "op"],
+          },
+        },
+        visibleFields: {
+          type: ["array", "null"],
+          items: { type: "string" },
+          description: "Visible field keys (or null for default).",
+        },
+        attentionOnly: {
+          type: "boolean",
+          description: "Show only items with danger/warn script badges.",
+        },
+      },
+      required: ["collection", "name"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_view",
+    description:
+      "Delete a saved custom view from a collection by viewId or exact case-insensitive name.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        collection: {
+          type: "string",
+          description: "Collection slug, name, or numeric ID.",
+        },
+        viewId: { type: "integer", description: "Numeric view ID." },
+        name: { type: "string", description: "Exact view name." },
+      },
+      required: ["collection"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function mcpJsonResponse(
@@ -484,6 +607,7 @@ const READ_MCP_TOOLS: ReadonlySet<string> = new Set([
   "list_scripts",
   "run_collection_scripts",
   "get_household_summary",
+  "list_views",
 ]);
 
 const WRITE_MCP_TOOLS: ReadonlySet<string> = new Set([
@@ -491,6 +615,8 @@ const WRITE_MCP_TOOLS: ReadonlySet<string> = new Set([
   "adjust_number_field",
   "remove_item",
   "upload_image",
+  "save_view",
+  "delete_view",
 ]);
 
 const ADMIN_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set([
@@ -847,6 +973,96 @@ function executeToolCall(
     }
     case "get_household_summary": {
       return { outcome: getHouseholdSummaryTool() };
+    }
+    case "list_views": {
+      const collection =
+        typeof args.collection === "string" ? args.collection.trim() : "";
+      if (!collection) {
+        return {
+          outcome: {
+            text: "Ошибка: укажите коллекцию (collection).",
+            summary: "Ошибка list_views (нет collection)",
+            isError: true,
+          },
+        };
+      }
+      return { outcome: listViewsTool({ collection }) };
+    }
+    case "save_view": {
+      const collection =
+        typeof args.collection === "string" ? args.collection.trim() : "";
+      const name = typeof args.name === "string" ? args.name.trim() : "";
+      if (!collection || !name) {
+        return {
+          outcome: {
+            text: "Ошибка: укажите collection и name.",
+            summary: "Ошибка save_view (нет collection/name)",
+            isError: true,
+          },
+        };
+      }
+      const viewId =
+        typeof args.viewId === "number" && Number.isFinite(args.viewId)
+          ? Math.floor(args.viewId)
+          : undefined;
+      const groupBy =
+        args.groupBy === null
+          ? null
+          : typeof args.groupBy === "string"
+            ? args.groupBy
+            : undefined;
+      const sortBy =
+        args.sortBy === null
+          ? null
+          : typeof args.sortBy === "string"
+            ? args.sortBy
+            : undefined;
+      const visibleFields =
+        args.visibleFields === null
+          ? null
+          : Array.isArray(args.visibleFields)
+            ? args.visibleFields.map(String)
+            : undefined;
+      return {
+        outcome: saveViewTool(
+          {
+            collection,
+            viewId,
+            name,
+            layout: typeof args.layout === "string" ? args.layout : undefined,
+            groupBy,
+            sortBy,
+            sortDir:
+              typeof args.sortDir === "string" ? args.sortDir : undefined,
+            filters: args.filters,
+            visibleFields,
+            attentionOnly:
+              typeof args.attentionOnly === "boolean"
+                ? args.attentionOnly
+                : undefined,
+          },
+          userName,
+        ),
+      };
+    }
+    case "delete_view": {
+      const collection =
+        typeof args.collection === "string" ? args.collection.trim() : "";
+      const viewId =
+        typeof args.viewId === "number" && Number.isFinite(args.viewId)
+          ? Math.floor(args.viewId)
+          : undefined;
+      const name = typeof args.name === "string" ? args.name.trim() : undefined;
+      if (!collection || (viewId === undefined && !name)) {
+        return {
+          outcome: {
+            text: "Ошибка: укажите collection и viewId или name представления.",
+            summary: "Ошибка delete_view (нет параметров)",
+            isError: true,
+          },
+        };
+      }
+      return { outcome: deleteViewTool({ collection, viewId, name }) };
     }
     default:
       return {

@@ -253,32 +253,6 @@ export function formatFieldSummaryValue(
   return str;
 }
 
-export function findListToggleBoolField(
-  collection: Collection,
-): FieldDefinition | undefined {
-  return collection.fields.find((f) => f.type === "boolean" && f.showInList);
-}
-
-export function findListDateField(
-  collection: Collection,
-): FieldDefinition | undefined {
-  return collection.fields.find((f) => f.type === "date" && f.showInList);
-}
-
-export function findListStepperField(
-  collection: Collection,
-): FieldDefinition | undefined {
-  return collection.fields.find(
-    (f) => f.type === "number" && f.stepper && f.showInList,
-  );
-}
-
-export function findListImageField(
-  collection: Collection,
-): FieldDefinition | undefined {
-  return collection.fields.find((f) => f.type === "image" && f.showInList);
-}
-
 export function getSidebarBadgeMeta(
   evaluated?: EvaluatedCollection,
 ): { value: number; className: string } | null {

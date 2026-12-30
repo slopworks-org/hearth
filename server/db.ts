@@ -8,6 +8,7 @@ import type {
   Collection,
   CollectionItem,
   CollectionScript,
+  CollectionViewRecord,
   FieldDefinition,
   FieldType,
   ImageAttachment,
@@ -22,6 +23,11 @@ import type {
   OAuthTokenAuthMethod,
   User,
   UserRole,
+  ViewConfig,
+  ViewFilter,
+  ViewFilterOp,
+  ViewLayout,
+  ViewSortDir,
 } from "./types.js";
 import { getMimeTypeForUploadId, isValidUploadId } from "./uploads.js";
 
@@ -216,6 +222,19 @@ export function initDatabase(): void {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS collection_views (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      layout TEXT NOT NULL DEFAULT 'list',
+      config_json TEXT NOT NULL DEFAULT '{}',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_collection_views_collection_id ON collection_views(collection_id);
 
     CREATE TABLE IF NOT EXISTS action_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1383,6 +1402,7 @@ export function updateCollectionRecord(
 }
 
 export function deleteCollectionRecord(id: number): boolean {
+  db.prepare("DELETE FROM collection_views WHERE collection_id = ?").run(id);
   db.prepare("DELETE FROM collection_scripts WHERE collection_id = ?").run(id);
   db.prepare("DELETE FROM collection_items WHERE collection_id = ?").run(id);
   db.prepare(
@@ -1579,6 +1599,294 @@ export function deleteCollectionScriptRecord(
       "DELETE FROM collection_scripts WHERE id = ? AND collection_id = ?",
     )
     .run(scriptId, collectionId);
+  return info.changes > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Collection Views CRUD & Sanitization
+// ---------------------------------------------------------------------------
+
+interface CollectionViewRow {
+  id: number;
+  collection_id: number;
+  name: string;
+  layout: string;
+  config_json: string;
+  sort_order: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const VALID_VIEW_LAYOUTS: ReadonlySet<ViewLayout> = new Set<ViewLayout>([
+  "list",
+  "table",
+  "board",
+]);
+
+const VALID_VIEW_FILTER_OPS: ReadonlySet<ViewFilterOp> = new Set<ViewFilterOp>([
+  "contains",
+  "not_contains",
+  "eq",
+  "neq",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "before",
+  "after",
+  "is_true",
+  "is_false",
+  "is_empty",
+  "is_not_empty",
+]);
+
+/** Normalize any input into a supported ViewLayout, defaulting to "list". */
+export function sanitizeViewLayout(raw: unknown): ViewLayout {
+  if (typeof raw === "string" && VALID_VIEW_LAYOUTS.has(raw as ViewLayout)) {
+    return raw as ViewLayout;
+  }
+  return "list";
+}
+
+/** Normalize and validate a ViewConfig, dropping stale field keys when collection fields are given. */
+export function sanitizeViewConfig(
+  raw: unknown,
+  fields?: FieldDefinition[],
+): ViewConfig {
+  const obj =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  const validFieldKeys = fields ? new Set(fields.map((f) => f.key)) : null;
+  const isAllowedKey = (key: string, allowBuiltins: boolean): boolean => {
+    if (!validFieldKeys) return true;
+    if (allowBuiltins && (key === "__name__" || key === "__updated_at__")) {
+      return true;
+    }
+    return validFieldKeys.has(key);
+  };
+
+  const rawGroupBy = typeof obj.groupBy === "string" ? obj.groupBy.trim() : "";
+  const groupBy =
+    rawGroupBy && isAllowedKey(rawGroupBy, false) ? rawGroupBy : null;
+
+  const rawSortBy = typeof obj.sortBy === "string" ? obj.sortBy.trim() : "";
+  const sortBy = rawSortBy && isAllowedKey(rawSortBy, true) ? rawSortBy : null;
+
+  const sortDir: ViewSortDir = obj.sortDir === "desc" ? "desc" : "asc";
+
+  const filters: ViewFilter[] = [];
+  if (Array.isArray(obj.filters)) {
+    for (let i = 0; i < obj.filters.length; i += 1) {
+      const entry = obj.filters[i];
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const e = entry as Record<string, unknown>;
+      const op =
+        typeof e.op === "string" &&
+        VALID_VIEW_FILTER_OPS.has(e.op as ViewFilterOp)
+          ? (e.op as ViewFilterOp)
+          : null;
+      const field = typeof e.field === "string" ? e.field.trim() : "";
+      if (!op || !field || !isAllowedKey(field, true)) continue;
+
+      const id =
+        typeof e.id === "string" && e.id.trim() ? e.id.trim() : `f_${i + 1}`;
+
+      const filter: ViewFilter = { id, field, op };
+      if (
+        typeof e.value === "string" ||
+        (typeof e.value === "number" && Number.isFinite(e.value)) ||
+        typeof e.value === "boolean" ||
+        e.value === null
+      ) {
+        filter.value = e.value;
+      }
+      filters.push(filter);
+    }
+  }
+
+  let visibleFields: string[] | null = null;
+  if (Array.isArray(obj.visibleFields)) {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const item of obj.visibleFields) {
+      if (typeof item !== "string") continue;
+      const key = item.trim();
+      if (!key || seen.has(key) || !isAllowedKey(key, true)) continue;
+      seen.add(key);
+      list.push(key);
+    }
+    visibleFields = list;
+  }
+
+  return {
+    groupBy,
+    sortBy,
+    sortDir,
+    filters,
+    visibleFields,
+    attentionOnly: Boolean(obj.attentionOnly),
+  };
+}
+
+function mapCollectionViewRow(row: CollectionViewRow): CollectionViewRecord {
+  const parsed = safeJsonParse<unknown>(row.config_json, {});
+  return {
+    id: row.id,
+    collection_id: row.collection_id,
+    name: row.name,
+    layout: sanitizeViewLayout(row.layout),
+    config: sanitizeViewConfig(parsed),
+    sort_order: row.sort_order,
+    created_by: row.created_by,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+/** List all saved views for a collection ordered by sort_order, id. */
+export function listCollectionViews(
+  collectionId: number,
+): CollectionViewRecord[] {
+  const rows = db
+    .prepare(
+      "SELECT * FROM collection_views WHERE collection_id = ? ORDER BY sort_order ASC, id ASC",
+    )
+    .all(collectionId) as unknown as CollectionViewRow[];
+  return rows.map(mapCollectionViewRow);
+}
+
+/** List all saved views across all collections ordered by collection_id, sort_order, id. */
+export function listAllViews(): CollectionViewRecord[] {
+  const rows = db
+    .prepare(
+      "SELECT * FROM collection_views ORDER BY collection_id ASC, sort_order ASC, id ASC",
+    )
+    .all() as unknown as CollectionViewRow[];
+  return rows.map(mapCollectionViewRow);
+}
+
+/** Retrieve a single view belonging to the given collection. */
+export function getCollectionViewById(
+  collectionId: number,
+  viewId: number,
+): CollectionViewRecord | null {
+  const row = db
+    .prepare(
+      "SELECT * FROM collection_views WHERE id = ? AND collection_id = ?",
+    )
+    .get(viewId, collectionId) as unknown as CollectionViewRow | undefined;
+  return row ? mapCollectionViewRow(row) : null;
+}
+
+/** Create and persist a new collection view record. */
+export function createCollectionViewRecord(params: {
+  collectionId: number;
+  name: string;
+  layout?: ViewLayout | undefined;
+  config?: ViewConfig | undefined;
+  sortOrder?: number | undefined;
+  createdBy: string;
+}): CollectionViewRecord {
+  const col = getCollectionById(params.collectionId);
+  const layout = sanitizeViewLayout(params.layout);
+  const config = sanitizeViewConfig(params.config, col?.fields);
+
+  let sortOrder: number;
+  if (
+    typeof params.sortOrder === "number" &&
+    Number.isFinite(params.sortOrder)
+  ) {
+    sortOrder = Math.floor(params.sortOrder);
+  } else {
+    const maxRow = db
+      .prepare(
+        "SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM collection_views WHERE collection_id = ?",
+      )
+      .get(params.collectionId) as { max_sort: number };
+    sortOrder = (maxRow?.max_sort ?? -1) + 1;
+  }
+
+  const now = nowIso();
+  const res = db
+    .prepare(
+      `INSERT INTO collection_views (collection_id, name, layout, config_json, sort_order, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      params.collectionId,
+      params.name.trim(),
+      layout,
+      JSON.stringify(config),
+      sortOrder,
+      params.createdBy,
+      now,
+      now,
+    );
+
+  return getCollectionViewById(
+    params.collectionId,
+    Number(res.lastInsertRowid),
+  )!;
+}
+
+/** Update an existing collection view record and return the updated row, or null if missing. */
+export function updateCollectionViewRecord(
+  collectionId: number,
+  viewId: number,
+  patch: {
+    name?: string | undefined;
+    layout?: ViewLayout | undefined;
+    config?: ViewConfig | undefined;
+    sortOrder?: number | undefined;
+  },
+): CollectionViewRecord | null {
+  const existing = getCollectionViewById(collectionId, viewId);
+  if (!existing) return null;
+
+  const col = getCollectionById(collectionId);
+  const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
+  const nextLayout =
+    patch.layout !== undefined
+      ? sanitizeViewLayout(patch.layout)
+      : existing.layout;
+  const nextConfig =
+    patch.config !== undefined
+      ? sanitizeViewConfig(patch.config, col?.fields)
+      : existing.config;
+  const nextSortOrder =
+    patch.sortOrder !== undefined && Number.isFinite(patch.sortOrder)
+      ? Math.floor(patch.sortOrder)
+      : existing.sort_order;
+  const updatedAt = nowIso();
+
+  db.prepare(
+    `UPDATE collection_views
+     SET name = ?, layout = ?, config_json = ?, sort_order = ?, updated_at = ?
+     WHERE id = ? AND collection_id = ?`,
+  ).run(
+    nextName,
+    nextLayout,
+    JSON.stringify(nextConfig),
+    nextSortOrder,
+    updatedAt,
+    viewId,
+    collectionId,
+  );
+
+  return getCollectionViewById(collectionId, viewId);
+}
+
+/** Delete a collection view by id and collection id. */
+export function deleteCollectionViewRecord(
+  collectionId: number,
+  viewId: number,
+): boolean {
+  const info = db
+    .prepare("DELETE FROM collection_views WHERE id = ? AND collection_id = ?")
+    .run(viewId, collectionId);
   return info.changes > 0;
 }
 

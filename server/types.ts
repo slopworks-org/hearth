@@ -65,6 +65,54 @@ export interface CollectionScript {
   updated_at: string;
 }
 
+export type ViewLayout = "list" | "table" | "board";
+
+export type ViewSortDir = "asc" | "desc";
+
+export type ViewFilterOp =
+  | "contains"
+  | "not_contains"
+  | "eq"
+  | "neq"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "before"
+  | "after"
+  | "is_true"
+  | "is_false"
+  | "is_empty"
+  | "is_not_empty";
+
+export interface ViewFilter {
+  id: string;
+  field: string;
+  op: ViewFilterOp;
+  value?: string | number | boolean | null;
+}
+
+export interface ViewConfig {
+  groupBy: string | null;
+  sortBy: string | null;
+  sortDir: ViewSortDir;
+  filters: ViewFilter[];
+  visibleFields: string[] | null;
+  attentionOnly?: boolean;
+}
+
+export interface CollectionViewRecord {
+  id: number;
+  collection_id: number;
+  name: string;
+  layout: ViewLayout;
+  config: ViewConfig;
+  sort_order: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export type ScriptOperation =
   | {
       type: "create_item";
