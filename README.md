@@ -33,6 +33,12 @@ Open `http://localhost:3100` to create your admin account.
 
 Add `http://localhost:3100/mcp` in Claude, ChatGPT, Cursor, or any MCP client. OAuth 2.1 discovery and PKCE handle sign-in automatically, and connected clients can be reviewed or revoked in the web UI.
 
+## Password reset
+
+```bash
+docker exec -it hearth-hearth-1 /app/hearth reset-password <username>
+```
+
 ## License
 
 Licensed under [AGPL-3.0-or-later](LICENSE).

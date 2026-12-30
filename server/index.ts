@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { runResetPasswordCli } from "./cli.js";
 import { initDatabase } from "./db.js";
 import { handleMcpRequest } from "./mcp.js";
 import { handleOAuthRequest } from "./oauth.js";
@@ -101,6 +102,11 @@ export function serveStaticOrSpa(
 }
 
 if (import.meta.main) {
+  if (process.argv[2] === "reset-password") {
+    const exitCode = await runResetPasswordCli(process.argv.slice(3));
+    process.exit(exitCode);
+  }
+
   initDatabase();
 
   const server = Bun.serve({
