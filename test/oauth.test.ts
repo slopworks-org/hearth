@@ -20,7 +20,25 @@ const { handleOAuthRequest } = await import("../server/oauth");
 
 initDatabase();
 
+function resetDatabase(): void {
+  // Isolate from other test files sharing the in-memory DB module in `bun test`.
+  db.exec(`
+    DELETE FROM oauth_codes;
+    DELETE FROM oauth_tokens;
+    DELETE FROM oauth_clients;
+    DELETE FROM invites;
+    DELETE FROM sessions;
+    DELETE FROM mcp_activity;
+    DELETE FROM action_logs;
+    DELETE FROM collection_scripts;
+    DELETE FROM collection_items;
+    DELETE FROM collections;
+    DELETE FROM users;
+  `);
+}
+
 afterAll(() => {
+  resetDatabase();
   fs.rmSync(tempDataDir, { recursive: true, force: true });
 });
 
@@ -155,18 +173,8 @@ describe("MCP OAuth 2.1 Authorization Specification", () => {
   let adminAuthId = 0;
 
   test("bootstrap admin and member accounts for OAuth tests", async () => {
-    // Isolate from other test files sharing the in-memory DB module in `bun test`.
-    db.exec(`
-      DELETE FROM collection_scripts;
-      DELETE FROM collection_items;
-      DELETE FROM collections;
-      DELETE FROM oauth_tokens;
-      DELETE FROM oauth_codes;
-      DELETE FROM oauth_clients;
-      DELETE FROM sessions;
-      DELETE FROM invites;
-      DELETE FROM users;
-    `);
+    resetDatabase();
+    initDatabase();
 
     const setup = await apiCall("POST", "/api/auth/setup", {
       body: {
